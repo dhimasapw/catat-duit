@@ -54,8 +54,14 @@ header,footer{background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-f
 <body>
 <div class="app">
 <header>
-<div class="top"><h1>Duit gwejh</h1><button id="bgb" type="button" class="x" style="font-size:.9rem;border:1px solid var(--line)">🎨 Latar</button></div>
+<div class="top"><h1>Catat Duit</h1><span style="display:flex;gap:6px"><button id="shb" type="button" class="x" style="font-size:.9rem;border:1px solid var(--line)">☁️ Sheet</button><button id="bgb" type="button" class="x" style="font-size:.9rem;border:1px solid var(--line)">🎨 Latar</button></span></div>
 <div class="panel" id="bgp" hidden></div>
+<div class="panel" id="shp" hidden style="flex-direction:column;align-items:stretch">
+<input id="shu" placeholder="URL Web App (https://script.google.com/macros/s/.../exec)" autocomplete="off" aria-label="URL Web App">
+<input id="shk" type="password" placeholder="Kata sandi (sama dengan di script)" autocomplete="off" aria-label="Kata sandi">
+<div class="row" style="flex-wrap:wrap"><button class="pb" id="shsv" type="button">Simpan dan sambungkan</button><button class="pb alt" id="shnow" type="button">Kirim sekarang</button><button class="pb alt" id="shoff" type="button">Putuskan</button></div>
+<div id="shs" style="font-size:.82rem;color:var(--mute)"></div>
+</div>
 <div style="color:var(--mute);font-size:.85rem">Ketik: <b>nasi padang, 10k</b></div>
 <div class="total"><div><small>Hari ini</small><b id="tDay">Rp0</b></div><div><small>Bulan ini</small><b id="tMon">Rp0</b></div></div>
 </header>
@@ -64,7 +70,7 @@ header,footer{background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-f
 <div class="msg" id="msg"></div>
 <div class="row"><input id="in" placeholder="nasi padang, 10k" autocomplete="off" enterkeyhint="send" aria-label="Catatan pengeluaran"><button class="send" id="go" type="button">Catat</button></div>
 <div class="tools"><button id="undo" type="button">Batalkan terakhir</button><button id="csv" type="button">Salin CSV</button><button id="clear" type="button">Hapus semua</button></div>
-<textarea id="out" hidden readonly aria-label="Data CSV"></textarea>
+<div id="outw" hidden><textarea id="out" readonly aria-label="Data CSV"></textarea><button id="outx" type="button" class="pb alt" style="margin-top:6px">Tutup</button></div>
 </footer>
 </div>
 <script>
@@ -100,7 +106,7 @@ function add(){
   var r=parse(v);
   if(!r){say("Format belum pas. Contoh: nasi padang, 10k atau kopi 15rb",true);return}
   data.push({id:Date.now(),n:r.n,a:r.a,t:new Date().toISOString()});
-  save();$("in").value="";say("Tercatat: "+r.n+", "+rp(r.a));render();
+  save();$("in").value="";say("Tercatat: "+r.n+", "+rp(r.a));render();sync();
   var m=$("list");m.scrollTop=0;
 }
 function render(){
@@ -124,7 +130,7 @@ function render(){
       var r=document.createElement("div");r.className="item";
       var n=document.createElement("div");n.className="n";
       var nb=document.createElement("b");nb.textContent=e.n;
-      var ns=document.createElement("span");ns.textContent="pukul "+fmtTime(new Date(e.t));
+      var ns=document.createElement("span");ns.textContent="pukul "+fmtTime(new Date(e.t))+(cfg&&cfg.url?(e.s?", tersimpan di Sheet":", belum dikirim ke Sheet"):"");
       n.appendChild(nb);n.appendChild(ns);
       var am=document.createElement("div");am.className="a";am.textContent=rp(e.a);
       var x=document.createElement("button");x.className="x";x.type="button";x.textContent="×";x.setAttribute("aria-label","Hapus "+e.n);
@@ -141,10 +147,16 @@ function toCsv(){
 $("go").onclick=add;
 $("in").addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();add()}});
 $("undo").onclick=function(){if(!data.length)return;var l=data.reduce(function(a,b){return b.id>a.id?b:a});data=data.filter(function(z){return z!==l});save();render();say("Dibatalkan: "+l.n)};
+$("outx").onclick=function(){$("outw").hidden=true};
 $("csv").onclick=function(){
-  var t=toCsv(),o=$("out");o.value=t;o.hidden=false;
-  try{navigator.clipboard.writeText(t).then(function(){say("CSV disalin. Tempel ke Excel atau Google Sheets.")},function(){o.select();say("Salin manual dari kotak di bawah.")})}
-  catch(e){o.select();say("Salin manual dari kotak di bawah.")}
+  if(!data.length){say("Belum ada catatan untuk disalin.",true);return}
+  var t=toCsv(),w=$("outw"),o=$("out"),ok=false;
+  o.value=t;w.hidden=false;
+  try{o.focus();o.select();o.setSelectionRange(0,t.length);ok=document.execCommand("copy")}catch(e){ok=false}
+  if(ok){w.hidden=true;say("CSV disalin. Tempel ke Excel atau Google Sheets.");return}
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(t).then(function(){w.hidden=true;say("CSV disalin. Tempel ke Excel atau Google Sheets.")},function(){say("Salin manual dari kotak di bawah, lalu ketuk Tutup.",true)});
+  }else{say("Salin manual dari kotak di bawah, lalu ketuk Tutup.",true)}
 };
 $("clear").onclick=function(){
   if(!confirmClear){confirmClear=true;say("Tekan Hapus semua sekali lagi untuk konfirmasi.",true);setTimeout(function(){confirmClear=false},4000);return}
@@ -194,8 +206,64 @@ function buildPanel(){
   p.appendChild(pick);p.appendChild(rs);p.appendChild(f);
 }
 $("bgb").onclick=function(){var p=$("bgp");p.hidden=!p.hidden};
+var SHK="catat-duit-sheet-v1",cfg=null,syncing=false;
+try{var sc=localStorage.getItem(SHK);if(sc)cfg=JSON.parse(sc)}catch(e){cfg=null}
+function saveCfg(){try{if(cfg)localStorage.setItem(SHK,JSON.stringify(cfg));else localStorage.removeItem(SHK)}catch(e){}}
+function unsent(){return data.filter(function(e){return !e.s})}
+function shStatus(t){
+  var el=$("shs");if(!el)return;
+  if(t){el.textContent=t;return}
+  el.textContent=cfg&&cfg.url?"Tersambung. Belum terkirim: "+unsent().length+" catatan.":"Belum tersambung ke Sheet."
+}
+function post(rows){
+  var ctl=new AbortController(),tm=setTimeout(function(){ctl.abort()},20000);
+  return fetch(cfg.url,{method:"POST",body:JSON.stringify({key:cfg.key||"",rows:rows}),signal:ctl.signal})
+    .then(function(r){clearTimeout(tm);return r.json()},function(e){clearTimeout(tm);throw e});
+}
+function sync(manual){
+  if(!cfg||!cfg.url||syncing)return Promise.resolve();
+  var list=unsent();if(!list.length){shStatus();return Promise.resolve()}
+  syncing=true;
+  var batch=list.slice(0,200).map(function(e){var d=new Date(e.t);return{id:e.id,n:e.n,a:e.a,j:fmtTime(d),d:fmtDate(d)}});
+  return post(batch).then(function(res){
+    if(!res||!res.ok)throw new Error(res&&res.error||"Respons tidak dikenal");
+    var ids={};batch.forEach(function(b){ids[b.id]=1});
+    data.forEach(function(e){if(ids[e.id])e.s=true});
+    save();syncing=false;render();shStatus();
+    say("Terkirim ke Sheet: "+batch.length+" catatan.");
+    if(unsent().length)return sync(manual);
+  }).catch(function(err){
+    syncing=false;var m=String(err&&err.message||err);
+    shStatus("Gagal kirim: "+m);
+    if(manual)say("Gagal kirim ke Sheet. Periksa koneksi, URL, dan kata sandi.",true);
+    else say("Tersimpan di HP, belum terkirim ke Sheet. Akan dicoba lagi nanti.")
+  });
+}
+$("shb").onclick=function(){
+  var p=$("shp");p.hidden=!p.hidden;
+  $("shu").value=cfg&&cfg.url||"";$("shk").value=cfg&&cfg.key||"";shStatus();
+};
+$("shsv").onclick=function(){
+  var u=$("shu").value.trim(),k=$("shk").value;
+  if(!/^https:\/\/script\.google\.com\/\S+\/exec$/.test(u)){shStatus("URL tidak valid. Harus diawali https://script.google.com/ dan diakhiri /exec");return}
+  var old=cfg;cfg={url:u,key:k};shStatus("Menguji koneksi...");
+  post([]).then(function(res){
+    if(!res||!res.ok)throw new Error(res&&res.error||"Respons tidak dikenal");
+    saveCfg();render();shStatus();say("Tersambung ke Sheet.");sync(true);
+  }).catch(function(err){
+    cfg=old;shStatus("Gagal tersambung. Pastikan deploy diset Anyone dan URL berakhiran /exec. ("+String(err&&err.message||err)+")")
+  });
+};
+$("shnow").onclick=function(){
+  if(!cfg||!cfg.url){shStatus("Sambungkan dulu dengan URL Web App.");return}
+  if(!unsent().length){shStatus("Semua catatan sudah terkirim.");return}
+  sync(true);
+};
+$("shoff").onclick=function(){cfg=null;saveCfg();render();shStatus();say("Sambungan ke Sheet diputus. Data di HP tetap ada.")};
+window.addEventListener("online",function(){sync()});
 applyBg();buildPanel();
 render();
+shStatus();sync();
 })();
 </script>
 </body>
